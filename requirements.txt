@@ -1,0 +1,10 @@
+langgraph
+langchain
+langchain_community
+langchain_core
+google-api-python-client
+google-auth-oauthlib
+google-auth-httplib2
+ollama
+langchain-ollama
+streamlit
