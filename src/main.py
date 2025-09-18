@@ -1,10 +1,39 @@
+import sys
 from agent import app
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, AIMessage
 
-# The first time you run this, it will open a browser window
-# for you to authorize the app. A `token.json` file will be created.
-inputs = {"messages": [HumanMessage(content="What are the last 3 emails I received from 'Google'?")]}
+print("Email Agent CLI. Type 'exit' to quit.")
 
-for event in app.stream(inputs):
-    for value in event.values():
-        print(value["messages"][-1].content)
+while True:
+    try:
+        query = input("You: ")
+        if query.lower() == 'exit':
+            sys.exit("Exiting.")
+
+        inputs = {"messages": [HumanMessage(content=query)]}
+
+        print("Agent: ", end="", flush=True)
+        full_response = ""
+        # The streaming loop now correctly handles different event types
+        for event in app.stream(inputs):
+            # We only want to display outputs from the 'agent' node
+            if "agent" in event:
+                message = event["agent"]["messages"][-1]
+
+                # Check if it's an AIMessage before accessing attributes
+                if isinstance(message, AIMessage):
+                    if message.tool_calls:
+                        # Print tool calls for transparency
+                        tool_name = message.tool_calls[0]['name']
+                        print(f"\n[Calling tool: {tool_name}]", end="\n", flush=True)
+                    elif message.content:
+                        # Stream the final response
+                        new_content = message.content.replace(full_response, "", 1)
+                        print(new_content, end="", flush=True)
+                        full_response = message.content
+        print("\n")
+
+    except KeyboardInterrupt:
+        sys.exit("\nExiting.")
+    except Exception as e:
+        print(f"\nAn error occurred: {e}")

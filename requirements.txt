@@ -8,3 +8,4 @@ google-auth-httplib2
 ollama
 langchain-ollama
 streamlit
+langchain-groq

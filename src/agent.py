@@ -1,28 +1,29 @@
+import os
 from typing import TypedDict, Annotated, Sequence
 import operator
-from langchain_core.messages import BaseMessage
-from langchain_ollama import ChatOllama
-from langchain_core.prompts import ChatPromptTemplate  # <-- Step 1: Add this import
-
-# LangGraph imports
+from langchain_core.messages import BaseMessage, AIMessage
+# Switch from the local Ollama to the fast Groq cloud API
+from langchain_groq import ChatGroq
+from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import StateGraph, END
 from langgraph.prebuilt import ToolNode
+from gmail_tools import search_emails, read_email_body, send_email, create_draft
+from dotenv import load_dotenv
 
-# Tool imports
-from gmail_tools import search_emails, read_email_body
+load_dotenv()
 
+# Check if the API key is set
+if not os.environ.get("GROQ_API_KEY"):
+    raise ValueError("GROQ_API_KEY environment variable not set. Please get a key from https://console.groq.com/keys")
 
-# 1. Define the Agent's State
 class AgentState(TypedDict):
     messages: Annotated[Sequence[BaseMessage], operator.add]
 
+llm = ChatGroq(model="gemma2-9b-it", temperature=0)
 
-# 2. Setup the LLM and Tools
-llm = ChatOllama(model="qwen3:4b")
-tools = [search_emails, read_email_body]
+tools = [search_emails, read_email_body, send_email, create_draft]
 model = llm.bind_tools(tools)
 
-# 3. Define a Prompt Template with a System Message <-- Step 2: Create the prompt
 prompt = ChatPromptTemplate.from_messages(
     [
         (
@@ -33,36 +34,37 @@ prompt = ChatPromptTemplate.from_messages(
     ]
 )
 
-# 4. Create the LLM Chain <-- Step 3: Chain the prompt and model
 chain = prompt | model
 
-# 5. Define the Graph Nodes
 
-
-# Node that calls the model
 def call_model(state: AgentState):
     """The primary node that calls the LLM."""
-    # Use the new chain instead of the raw model
-    response = chain.invoke(
-        {"messages": state["messages"]}
-    )  # <-- Step 4: Use the chain
+    response = chain.invoke({"messages": state["messages"]})
     return {"messages": [response]}
 
 
-# The ToolNode will handle tool execution
 tool_node = ToolNode(tools)
 
 
-# Logic to decide whether to continue or end
 def should_continue(state: AgentState):
-    """Decides whether to continue or end the loop."""
+    """
+    Decides whether to continue or end the loop.
+    This version correctly handles all message types to prevent crashes.
+    """
     last_message = state["messages"][-1]
+
+    # If the last message is not from the AI, we should always continue.
+    if not isinstance(last_message, AIMessage):
+        return "continue"
+
+    # If the AI message has no tool calls, the conversation should end.
     if not last_message.tool_calls:
         return "end"
+
+    # Otherwise, the agent has made a tool call, so we should continue to the action node.
     return "continue"
 
 
-# 6. Define and wire up the Graph
 workflow = StateGraph(AgentState)
 
 workflow.add_node("agent", call_model)
